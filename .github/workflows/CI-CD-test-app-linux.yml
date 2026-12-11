@@ -11,11 +11,20 @@ env:
   DOTNET_VERSION: "11.0.x" # Global environment variables
   NODE_VERSION: "26"
   TEST_APP_SERVICE_NAME: "oed-testapp-app-linux"
+  AZURE_TENANT_ID: "cd0026d8-283b-4a55-9bfa-d0ef4a8ba21c"
+  TEST_SUBSCRIPTION_ID: "7b6f8f15-3a3e-43a2-b6ac-8eb6c06ad103"
 
 jobs:
   build:
     name: Build and Test
     runs-on: ubuntu-latest
+    # The Azure deploy identity trusts this environment (repo:Altinn/oed-testdata-app:environment:test).
+    environment:
+      name: test
+    # id-token for the OIDC login to Azure
+    permissions:
+      id-token: write
+      contents: read
 
     steps:
       - name: Checkout Code
@@ -49,9 +58,15 @@ jobs:
       - name: Publish
         run: mkdir -p /home/runner/.aspnet/https && dotnet publish ./src/oed-testdata.Server/oed-testdata.Server.csproj --no-build -c Release -o ./publish
 
+      - name: Log in to Azure (Test)
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ env.AZURE_TENANT_ID }}
+          subscription-id: ${{ env.TEST_SUBSCRIPTION_ID }}
+
       - name: Deploy to Azure App Service (Test)
         uses: azure/webapps-deploy@02a81bead70021f5284939794bcec79c271ab383 # v3
         with:
           app-name: "${{ env.TEST_APP_SERVICE_NAME }}"
-          publish-profile: ${{ secrets.PUBLISH_PROFILE_LINUX }}
           package: ./publish/

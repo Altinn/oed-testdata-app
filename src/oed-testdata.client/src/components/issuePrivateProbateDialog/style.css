@@ -1,0 +1,13 @@
+/* The design system dialog overflows by 1px horizontally, which shows a needless scrollbar */
+.issue-private-probate-dialog {
+  overflow-x: hidden;
+}
+
+.issue-private-probate-dialog fieldset {
+  margin-top: 1.5rem;
+}
+
+.issue-private-probate-dialog__buttons {
+  display: flex;
+  gap: 1rem;
+}

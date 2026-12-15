@@ -93,6 +93,14 @@ namespace oed_testdata.Server.Testdata.Estate
                 var data = estate!.Data;
                 var daCase = data.DaCaseList.Single();
 
+                // Validate before changing anything, so an invalid request leaves the estate untouched
+                var validationError = ValidatePrivateProbateSelection(daCase, request);
+                if (validationError is not null)
+                {
+                    logger.LogWarning("Invalid patch request for estate: {Error}", validationError);
+                    return TypedResults.BadRequest(validationError);
+                }
+
                 if (request.Status is not null)
                 {
                     daCase.Status = request.Status.ToString()!;
@@ -100,7 +108,11 @@ namespace oed_testdata.Server.Testdata.Estate
 
                 if (request.ResultatType is not null)
                 {
-                    ApplyResultatType(daCase, request.ResultatType);
+                    ApplyResultatType(
+                        daCase,
+                        request.ResultatType,
+                        request.HeirsAcceptingDebt?.ToArray(),
+                        request.OriginalProbateRecipient);
                 }
 
                 if (request.TilgangsdatoDigitaltDodsbo is not null)
@@ -125,22 +137,69 @@ namespace oed_testdata.Server.Testdata.Estate
             }
         }
 
-        private static void ApplyResultatType(DaCase daCase, string resultatType)
+        private static bool IsPrivatSkifte(string? resultatType) =>
+            resultatType is not null && resultatType.StartsWith("PRIVAT_SKIFTE");
+
+        private static string? ValidatePrivateProbateSelection(DaCase daCase, PatchEstateRequest request)
+        {
+            var heirsAcceptingDebt = request.HeirsAcceptingDebt?.ToArray();
+            var recipient = request.OriginalProbateRecipient;
+
+            if (heirsAcceptingDebt is null && recipient is null)
+                return null;
+
+            if (!IsPrivatSkifte(request.ResultatType))
+                return "heirsAcceptingDebt and originalProbateRecipient can only be used with a PRIVAT_SKIFTE resultatType";
+
+            if (heirsAcceptingDebt is null)
+                return "originalProbateRecipient requires heirsAcceptingDebt";
+
+            if (heirsAcceptingDebt.Length == 0)
+                return "At least one heir must accept debt";
+
+            var personNins = daCase.Parter.OfType<PersonPart>().Select(p => p.Nin).ToHashSet();
+            if (heirsAcceptingDebt.Any(nin => !personNins.Contains(nin)))
+                return "heirsAcceptingDebt contains a NIN that is not a person heir in the estate";
+
+            if (recipient is not null && !heirsAcceptingDebt.Contains(recipient))
+                return "originalProbateRecipient must be one of heirsAcceptingDebt";
+
+            return null;
+        }
+
+        private static void ApplyResultatType(
+            DaCase daCase,
+            string resultatType,
+            string[]? heirsAcceptingDebt,
+            string? originalProbateRecipient)
         {
             daCase.Status = "FERDIGBEHANDLET";
             daCase.ResultatType = resultatType;
 
             // NB! Skifteattest vil KUN bli populert med data fra DA for privat skifte, for alle andre skifteformer vil denne være null
-            if (resultatType.StartsWith("PRIVAT_SKIFTE"))
+            if (IsPrivatSkifte(resultatType))
             {
+                var arvinger = daCase.Parter
+                    .Select(ArvingExtensions.GetArvingSkifteattestFromPart)
+                    .ToArray();
+
+                // Without an explicit selection, formuesfullmakt decides debt (set by GetArvingSkifteattestFromPart)
+                if (heirsAcceptingDebt is not null)
+                {
+                    arvinger.SetDebtAcceptance(heirsAcceptingDebt);
+                }
+
                 daCase.Skifteattest = new Skifteattest
                 {
                     Resultat = resultatType,
-                    Arvinger = daCase.Parter
-                        .Select(ArvingExtensions.GetArvingSkifteattestFromPart)
-                        .ToArray()
+                    Arvinger = arvinger
                 };
-                daCase.Parter.OfType<PersonPart>().First().MottakerOriginalSkifteattest = true;
+
+                // Without an explicit selection, the first person heir receives the original certificate
+                var recipientNin = originalProbateRecipient
+                    ?? heirsAcceptingDebt?.First()
+                    ?? daCase.Parter.OfType<PersonPart>().First().Nin;
+                daCase.Parter.SetOriginalProbateRecipient(recipientNin);
             }
             else
             {
@@ -279,6 +338,18 @@ namespace oed_testdata.Server.Testdata.Estate
         public DateTimeOffset? TilgangsdatoDigitaltDodsbo { get; set; }
 
         public IEnumerable<PatchEstateHeirRequest>? Heirs { get; init; }
+
+        /// <summary>
+        /// NINs of the person heirs accepting debt on a private probate certificate. Only valid with a PRIVAT_SKIFTE resultatType.
+        /// </summary>
+        [JsonPropertyName("heirsAcceptingDebt")]
+        public IEnumerable<string>? HeirsAcceptingDebt { get; init; }
+
+        /// <summary>
+        /// NIN of the heir receiving the original probate certificate. Must be one of <see cref="HeirsAcceptingDebt"/>.
+        /// </summary>
+        [JsonPropertyName("originalProbateRecipient")]
+        public string? OriginalProbateRecipient { get; init; }
 
     }
 

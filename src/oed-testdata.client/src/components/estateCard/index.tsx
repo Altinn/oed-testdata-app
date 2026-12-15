@@ -15,6 +15,7 @@ import {
 } from "@digdir/designsystemet-react";
 import "./style.css";
 import CopyToClipboard from "../copyToClipboard";
+import IssuePrivateProbateDialog from "../issuePrivateProbateDialog";
 import {
   ArrowCirclepathIcon,
   PadlockUnlockedIcon,
@@ -46,6 +47,8 @@ export default function EstateCard({ data }: IProps) {
   const [loadingIssueProbate, setLoadingIssueProbate] = useState(false);
   const [loadingChangeAccesDate, setLoadingChangeAccesDate] = useState(false);
   const [loadingChangePoe, setLoadingChangePoe] = useState(false);
+  const [privateProbateDialogOpen, setPrivateProbateDialogOpen] =
+    useState(false);
   const { addToast } = useToast();
 
   const handleResetEstate = async (accessDateOffsetDays: number | null) => {
@@ -121,18 +124,38 @@ export default function EstateCard({ data }: IProps) {
   };
 
   const handleIssueProbate = async (type: string) => {
-    const estateUrl = `${ESTATE_API}${data.estateSsn}`;
     if (
       confirm(
         "Er du sikker på at du vil utestede skifteattest til dette boet?\n\n" +
-          "Denne funksjonen er KUN ment å simulere utsendelse av skifteattest fra DA uten at det på forhånd er sendt inn en skifteerklæring via Digitalt Dødsbo.\n\n" +
-          "NB! Skifteattesten vil KUN bli utstedt til den første arvingen i boet.\n\n" +
-          "Dersom man heller ønsker en skifteattest som tar hensyn til valg tatt i skifteerklæringen skal dette gjøres ved å sende inn skifteerklæringen.",
+          "Denne funksjonen er KUN ment å simulere utsendelse av skifteattest fra DA uten at det på forhånd er sendt inn en skifteerklæring via Digitalt Dødsbo.",
       ) == false
     ) {
       return;
     }
 
+    await issueProbate({ resultatType: type });
+  };
+
+  const handleIssuePrivateProbate = async (
+    heirsAcceptingDebt: string[],
+    originalProbateRecipient: string,
+  ) => {
+    const issued = await issueProbate({
+      resultatType: "PRIVAT_SKIFTE_IHT_ARVELOVEN_PARAGRAF_99",
+      heirsAcceptingDebt,
+      originalProbateRecipient,
+    });
+    if (issued) {
+      setPrivateProbateDialogOpen(false);
+    }
+  };
+
+  const issueProbate = async (body: {
+    resultatType: string;
+    heirsAcceptingDebt?: string[];
+    originalProbateRecipient?: string;
+  }): Promise<boolean> => {
+    const estateUrl = `${ESTATE_API}${data.estateSsn}`;
     try {
       setLoadingIssueProbate(true);
       const response = await fetch(estateUrl, {
@@ -140,22 +163,25 @@ export default function EstateCard({ data }: IProps) {
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ estateSsn: data.estateSsn, resultatType: type }),
+        body: JSON.stringify({ estateSsn: data.estateSsn, ...body }),
       });
       if (response.status === 401) {
         addToast(
           "Autentiseringstoken har utløpt. Vennligst logg inn igjen.",
           "danger",
         );
-        return;
+        return false;
       }
       if (!response.ok) {
         addToast("Noe gikk galt. Prøv igjen", "danger");
+        return false;
       }
       addToast("Skifteattest ble utstedt.", "success");
+      return true;
     } catch (error) {
       console.error("Error issuing probate:", error);
       addToast("Noe gikk galt. Prøv igjen.", "danger");
+      return false;
     } finally {
       setLoadingIssueProbate(false);
     }
@@ -364,9 +390,7 @@ export default function EstateCard({ data }: IProps) {
                 <Dropdown.Item
                   onClick={() => {
                     setProbateDropdownOpen(false);
-                    handleIssueProbate(
-                      "PRIVAT_SKIFTE_IHT_ARVELOVEN_PARAGRAF_99",
-                    );
+                    setPrivateProbateDialogOpen(true);
                   }}
                 >
                   <Dropdown.Button>
@@ -401,6 +425,13 @@ export default function EstateCard({ data }: IProps) {
               </Dropdown.List>
             </Dropdown>
           </Dropdown.TriggerContext>
+          <IssuePrivateProbateDialog
+            estate={data}
+            open={privateProbateDialogOpen}
+            loading={loadingIssueProbate}
+            onClose={() => setPrivateProbateDialogOpen(false)}
+            onSubmit={handleIssuePrivateProbate}
+          />
           <Dropdown.TriggerContext>
             <Dropdown.Trigger
               data-color="accent"

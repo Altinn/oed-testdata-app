@@ -127,10 +127,10 @@ function App() {
                 Laster inn data...
               </Paragraph>
             )}
-            <Tabs.Panel value="create-new-estate" id="new-estate-tab">
+            <Tabs.Panel value="create-new-estate">
               <NewEstateForm uniqueTags={uniqueTags} />
             </Tabs.Panel>
-            <Tabs.Panel value="estates" id="estates-tab">
+            <Tabs.Panel value="estates">
               {estatesPanel}
             </Tabs.Panel>
           </Tabs>

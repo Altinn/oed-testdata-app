@@ -2,7 +2,7 @@
   "persons": [
     {
       "nin": "01892448988",
-      "name": "OPPFARENDE BUSK"
+      "name": "OPPFARENDE BUSK (død)"
     },
     {
       "nin": "25895097864",
@@ -15,7 +15,6 @@
   ],
   "tags": [
     "Formuesfullmakt",
-    "Espen",
     "Død arving"
   ]
 }
